@@ -17,6 +17,8 @@ Local Python checks use the standard library. Terraform verifies provider packag
 
 `llm_provider = "extractive_fallback"` serves cited runbook excerpts. `enable_bedrock_kb = false` keeps optional Knowledge Base IAM scaffolding disabled. The offline checks use no AWS resources. A live deployment can incur AWS charges.
 
+S3, CloudWatch Logs, and Lambda use their service encryption defaults. To use an existing customer-managed key, see [Customer-managed KMS encryption](docs/CUSTOMER-MANAGED-ENCRYPTION.md).
+
 ## Connect a deployed stack to GitHub
 
 1. Set `github_repository` and `aws_region` in your deployment configuration. Set `create_github_oidc_provider = false` if the AWS account already has the GitHub OIDC provider. The sync role trusts the configured repository's `main` branch.

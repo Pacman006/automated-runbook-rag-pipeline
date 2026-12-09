@@ -50,6 +50,20 @@ variable "llm_provider" {
   }
 }
 
+variable "customer_managed_kms_key_arn" {
+  description = "ARN of an existing customer-managed KMS key for S3 objects, CloudWatch logs, and Lambda configuration"
+  type        = string
+  default     = null
+
+  validation {
+    condition = (
+      var.customer_managed_kms_key_arn == null ||
+      can(regex("^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|mrk-[0-9a-f]{32})$", var.customer_managed_kms_key_arn))
+    )
+    error_message = "Use the full AWS KMS key ARN. Leave this unset to use service-managed encryption."
+  }
+}
+
 variable "bedrock_llm_model_id" {
   description = "Amazon Bedrock model ID when llm_provider = 'bedrock'"
   type        = string

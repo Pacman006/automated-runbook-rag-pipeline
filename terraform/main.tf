@@ -3,7 +3,7 @@ resource "random_id" "bucket_suffix" {
 }
 
 # ==============================================================================
-# 1. Amazon S3 Runbook & Index Storage (Checkov-hardened: AES256, Versioned, Private)
+# 1. Amazon S3 Runbook & Index Storage (Encrypted, Versioned, Private)
 # ==============================================================================
 resource "aws_s3_bucket" "runbooks" {
   bucket        = "${var.project_name}-${random_id.bucket_suffix.hex}"
@@ -58,8 +58,11 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "runbooks" {
   bucket = aws_s3_bucket.runbooks.id
   rule {
     apply_server_side_encryption_by_default {
-      sse_algorithm = "AES256"
+      sse_algorithm     = var.customer_managed_kms_key_arn == null ? "AES256" : "aws:kms"
+      kms_master_key_id = local.customer_managed_kms_key
     }
+    # Per-object encryption context lets the KMS policies follow the S3 prefix permissions.
+    bucket_key_enabled = false
   }
 }
 
@@ -153,12 +156,12 @@ resource "aws_iam_role_policy" "ingest_least_priv" {
       {
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
-        Resource = "${aws_s3_bucket.runbooks.arn}/runbooks/*"
+        Resource = local.runbook_object_arn_pattern
       },
       {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject"]
-        Resource = "${aws_s3_bucket.runbooks.arn}/index/*"
+        Resource = local.index_object_arn_pattern
       },
       {
         Effect   = "Allow"
@@ -200,7 +203,7 @@ resource "aws_iam_role_policy" "query_least_priv" {
       {
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
-        Resource = "${aws_s3_bucket.runbooks.arn}/index/*"
+        Resource = local.index_object_arn_pattern
       },
       {
         Effect   = "Allow"
@@ -223,7 +226,8 @@ resource "aws_lambda_function" "ingest" {
   source_code_hash = data.archive_file.ingest_zip.output_base64sha256
   timeout          = 30
   memory_size      = 256
-  depends_on       = [aws_iam_role_policy.ingest_least_priv]
+  kms_key_arn      = local.customer_managed_kms_key
+  depends_on       = [aws_iam_role_policy.ingest_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
 
   dead_letter_config {
     target_arn = aws_sqs_queue.ingest_failures.arn
@@ -272,7 +276,8 @@ resource "aws_lambda_function" "query" {
   source_code_hash = data.archive_file.query_zip.output_base64sha256
   timeout          = 30
   memory_size      = 256
-  depends_on       = [aws_iam_role_policy.query_least_priv]
+  kms_key_arn      = local.customer_managed_kms_key
+  depends_on       = [aws_iam_role_policy.query_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
 
   tracing_config {
     mode = "Active"
@@ -341,11 +346,13 @@ resource "aws_cloudwatch_log_group" "lambda" {
   for_each          = toset(["ingest", "query"])
   name              = "/aws/lambda/${var.project_name}-${each.key}"
   retention_in_days = 365
+  kms_key_id        = local.customer_managed_kms_key
 }
 
 resource "aws_cloudwatch_log_group" "api_access" {
   name              = "/aws/apigateway/${var.project_name}"
   retention_in_days = 365
+  kms_key_id        = local.customer_managed_kms_key
 }
 
 resource "aws_cloudwatch_metric_alarm" "lambda_errors" {

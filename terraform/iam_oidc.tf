@@ -55,7 +55,7 @@ resource "aws_iam_role_policy" "gha_s3_sync" {
       {
         Effect   = "Allow"
         Action   = ["s3:PutObject", "s3:GetObject", "s3:DeleteObject"]
-        Resource = "${aws_s3_bucket.runbooks.arn}/runbooks/*"
+        Resource = local.runbook_object_arn_pattern
       }
     ]
   })

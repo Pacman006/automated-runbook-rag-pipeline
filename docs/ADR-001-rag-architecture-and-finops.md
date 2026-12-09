@@ -22,6 +22,6 @@ Checkov 3.4.10 reported 21 findings before this change and 15 afterward. Seven o
 | `CKV_AWS_116` | 1 | The query function is invoked synchronously. Query failures surface in the API response and can be investigated through the API access logs and Lambda logs. |
 | `CKV_AWS_117` | 2 | Both functions call AWS service endpoints. A VPC requirement would need approved subnets, endpoint or egress routing, and the associated IAM permissions. |
 | `CKV_AWS_144` | 1 | Cross-region replication requires a destination Region and bucket, plus agreement on data residency and retention. |
-| `CKV_AWS_145`, `CKV_AWS_158`, `CKV_AWS_173` | 6 | S3, CloudWatch Logs, and Lambda environment variables use service-managed encryption. Customer-managed keys require key ownership, rotation, and service-specific key policies. |
+| `CKV_AWS_145`, `CKV_AWS_158`, `CKV_AWS_173` | 6 | The default configuration uses service encryption. Deployments that require a customer-managed key can use the [KMS option](CUSTOMER-MANAGED-ENCRYPTION.md). |
 | `CKV_AWS_18` | 1 | S3 server access logging requires a separate log destination and a log delivery policy. |
 | `CKV_AWS_272` | 2 | Lambda code signing requires a signing profile and a release pipeline that delivers signed packages. |
