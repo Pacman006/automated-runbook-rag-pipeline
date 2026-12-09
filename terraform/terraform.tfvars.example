@@ -11,3 +11,6 @@ enable_bedrock_kb           = false
 
 # Optional. The destination bucket owner configures the S3 log delivery policy.
 # s3_access_log_bucket_name = "example-s3-access-logs"
+
+# Optional. Leave Lambda's required unreserved capacity after adding these limits.
+# lambda_reserved_concurrency = { ingest = 2, query = 4 }

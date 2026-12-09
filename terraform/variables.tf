@@ -78,6 +78,21 @@ variable "s3_access_log_bucket_name" {
   }
 }
 
+variable "lambda_reserved_concurrency" {
+  description = "Optional positive reserved concurrency limits keyed by ingest or query"
+  type        = map(number)
+  default     = {}
+  nullable    = false
+
+  validation {
+    condition = alltrue([
+      for function, limit in var.lambda_reserved_concurrency :
+      contains(["ingest", "query"], function) && try(limit > 0 && limit == floor(limit), false)
+    ])
+    error_message = "Use ingest or query as keys and positive integers as limits. Omit a key to use shared concurrency."
+  }
+}
+
 variable "bedrock_llm_model_id" {
   description = "Amazon Bedrock model ID when llm_provider = 'bedrock'"
   type        = string

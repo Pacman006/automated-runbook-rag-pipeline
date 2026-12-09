@@ -18,7 +18,7 @@ Checkov 3.4.10 reported 21 findings before this change and 15 afterward. Seven o
 
 | Remaining check | Count | Decision |
 | --- | ---: | --- |
-| `CKV_AWS_115` | 2 | Both functions share the regional concurrency pool so the stack supports accounts with a 10-execution quota. Conditional S3 writes protect the index. |
+| `CKV_AWS_115` | 2 | Both functions share the regional concurrency pool by default, including in accounts with a 10-execution quota. Deployments with enough capacity can set [reserved concurrency](RUNBOOK-rag-pipeline-ops.md#lambda-reserved-concurrency). Conditional S3 writes protect the index. |
 | `CKV_AWS_116` | 1 | The query function is invoked synchronously. Query failures surface in the API response and can be investigated through the API access logs and Lambda logs. |
 | `CKV_AWS_117` | 2 | Both functions call AWS service endpoints. A VPC requirement would need approved subnets, endpoint or egress routing, and the associated IAM permissions. |
 | `CKV_AWS_144` | 1 | Cross-region replication requires a destination Region and bucket, plus agreement on data residency and retention. |

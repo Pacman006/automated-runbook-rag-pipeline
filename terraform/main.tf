@@ -218,16 +218,17 @@ resource "aws_iam_role_policy" "query_least_priv" {
 # 3. Lambda Functions + S3 Event Notification Trigger
 # ==============================================================================
 resource "aws_lambda_function" "ingest" {
-  function_name    = "${var.project_name}-ingest"
-  role             = aws_iam_role.ingest_lambda.arn
-  handler          = "handler.lambda_handler"
-  runtime          = "python3.11"
-  filename         = data.archive_file.ingest_zip.output_path
-  source_code_hash = data.archive_file.ingest_zip.output_base64sha256
-  timeout          = 30
-  memory_size      = 256
-  kms_key_arn      = local.customer_managed_kms_key
-  depends_on       = [aws_iam_role_policy.ingest_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
+  function_name                  = "${var.project_name}-ingest"
+  role                           = aws_iam_role.ingest_lambda.arn
+  handler                        = "handler.lambda_handler"
+  runtime                        = "python3.11"
+  filename                       = data.archive_file.ingest_zip.output_path
+  source_code_hash               = data.archive_file.ingest_zip.output_base64sha256
+  timeout                        = 30
+  memory_size                    = 256
+  reserved_concurrent_executions = lookup(var.lambda_reserved_concurrency, "ingest", -1)
+  kms_key_arn                    = local.customer_managed_kms_key
+  depends_on                     = [aws_iam_role_policy.ingest_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
 
   dead_letter_config {
     target_arn = aws_sqs_queue.ingest_failures.arn
@@ -268,16 +269,17 @@ resource "aws_s3_bucket_notification" "runbooks_trigger" {
 }
 
 resource "aws_lambda_function" "query" {
-  function_name    = "${var.project_name}-query"
-  role             = aws_iam_role.query_lambda.arn
-  handler          = "handler.lambda_handler"
-  runtime          = "python3.11"
-  filename         = data.archive_file.query_zip.output_path
-  source_code_hash = data.archive_file.query_zip.output_base64sha256
-  timeout          = 30
-  memory_size      = 256
-  kms_key_arn      = local.customer_managed_kms_key
-  depends_on       = [aws_iam_role_policy.query_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
+  function_name                  = "${var.project_name}-query"
+  role                           = aws_iam_role.query_lambda.arn
+  handler                        = "handler.lambda_handler"
+  runtime                        = "python3.11"
+  filename                       = data.archive_file.query_zip.output_path
+  source_code_hash               = data.archive_file.query_zip.output_base64sha256
+  timeout                        = 30
+  memory_size                    = 256
+  reserved_concurrent_executions = lookup(var.lambda_reserved_concurrency, "query", -1)
+  kms_key_arn                    = local.customer_managed_kms_key
+  depends_on                     = [aws_iam_role_policy.query_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
 
   tracing_config {
     mode = "Active"

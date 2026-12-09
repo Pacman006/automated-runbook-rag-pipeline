@@ -45,3 +45,18 @@ Merge this statement into the **destination** bucket policy. Replace the sample 
 ```
 
 In an enabled deployment, verify the target bucket and prefix with `aws s3api get-bucket-logging --bucket <runbooks-bucket>`. Log keys include the source account, Region, bucket, and event date under `s3-access/<project-name>/`. Delivery is best effort. The default Terraform plan omits the logging resource when the destination is unset. [S3 server access log delivery](https://docs.aws.amazon.com/AmazonS3/latest/userguide/ServerLogs.html)
+
+## Lambda reserved concurrency
+
+Set `lambda_reserved_concurrency` in `terraform/terraform.tfvars` to reserve and cap concurrency for either function. An omitted function uses the account's shared pool. Choose limits that fit the deployment Region's current unreserved capacity. AWS requires at least 100 executions to remain unreserved when making a reservation. Accounts with a 10-execution quota use the shared pool. [Lambda reserved concurrency](https://docs.aws.amazon.com/lambda/latest/dg/configuration-concurrency.html)
+
+```hcl
+lambda_reserved_concurrency = {
+  ingest = 2
+  query  = 4
+}
+```
+
+Check available capacity with `aws lambda get-account-settings --region <region> --query AccountLimit.UnreservedConcurrentExecutions`. An ingest cap can cause asynchronous retries during a burst. Watch the ingest function's `Throttles` metric and dead-letter queue. The query cap can lead to failed requests at the API when Lambda throttles.
+
+Review the evaluated Terraform plan to confirm each reservation. A plan value of `-1` means the function uses shared concurrency. The static Checkov report recognizes the configurable argument in either mode.
