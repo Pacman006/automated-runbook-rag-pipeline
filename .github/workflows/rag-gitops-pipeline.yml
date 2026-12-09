@@ -27,6 +27,19 @@ jobs:
           python3 -m py_compile src/ingest/handler.py src/query/handler.py scripts/local_rag_test.py scripts/incident_drill.py
           make test local-demo drill
 
+      - name: Verify 3 Intentional Failure Test Cases Fail as Expected
+        run: |
+          log="$RUNNER_TEMP/intentional-failures.log"
+          status=0
+          python3 -m unittest tests/test_intentional_failures.py -v > "$log" 2>&1 || status=$?
+          cat "$log"
+          if [[ "$status" -eq 0 ]] ||
+             ! grep -Eq '^Ran 3 tests in [0-9.]+s$' "$log" ||
+             ! grep -Fxq 'FAILED (failures=3)' "$log"; then
+            echo "::error::Expected three assertion failures and zero errors."
+            exit 1
+          fi
+
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
