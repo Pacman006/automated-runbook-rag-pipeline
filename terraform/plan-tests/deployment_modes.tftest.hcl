@@ -91,10 +91,18 @@ run "default_plan_uses_service_controls_and_managed_networking" {
   assert {
     condition = (
       one(aws_lambda_function.query.environment).variables.LLM_PROVIDER == "extractive_fallback" &&
+      one(aws_lambda_function.ingest.environment).variables.INDEX_MODE == "free_tier_s3" &&
       output.deployment_region == var.aws_region &&
-      length(aws_iam_role.bedrock_kb_role) == 0
+      length(aws_iam_role.bedrock_kb_role) == 0 &&
+      alltrue([
+        for policy in [aws_iam_role_policy.ingest_least_priv.policy, aws_iam_role_policy.query_least_priv.policy] :
+        alltrue([
+          for statement in jsondecode(policy).Statement :
+          !contains(statement.Action, "bedrock:InvokeModel")
+        ])
+      ])
     )
-    error_message = "Default plans must use extractive responses and omit Bedrock Knowledge Base IAM."
+    error_message = "Default plans must use extractive responses and omit Bedrock invocation and Knowledge Base IAM."
   }
 
   assert {
@@ -142,6 +150,31 @@ run "default_plan_uses_service_controls_and_managed_networking" {
       one(aws_lambda_function.ingest.dead_letter_config).target_arn == aws_sqs_queue.ingest_failures.arn
     )
     error_message = "Default plans must alarm on HTTP 5xx without an SNS destination and retain the ingest failure queue."
+  }
+}
+
+run "bedrock_mode_grants_only_the_configured_models" {
+  command = plan
+
+  variables {
+    llm_provider         = "bedrock"
+    bedrock_llm_model_id = "amazon.nova-lite-v1:0"
+  }
+
+  assert {
+    condition = (
+      one(aws_lambda_function.ingest.environment).variables.INDEX_MODE == "bedrock" &&
+      one(aws_lambda_function.query.environment).variables.LLM_PROVIDER == "bedrock" &&
+      one([
+        for statement in jsondecode(aws_iam_role_policy.ingest_least_priv.policy).Statement :
+        statement.Resource if statement.Effect == "Allow" && contains(statement.Action, "bedrock:InvokeModel")
+      ]) == "arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.titan-embed-text-v2:0" &&
+      one([
+        for statement in jsondecode(aws_iam_role_policy.query_least_priv.policy).Statement :
+        statement.Resource if statement.Effect == "Allow" && contains(statement.Action, "bedrock:InvokeModel")
+      ]) == "arn:aws:bedrock:ap-southeast-2::foundation-model/amazon.nova-lite-v1:0"
+    )
+    error_message = "Bedrock mode must keep the existing model-specific permissions for ingestion and query."
   }
 }
 

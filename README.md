@@ -20,6 +20,8 @@ Local Python checks use the standard library. Terraform verifies provider packag
 
 `llm_provider = "extractive_fallback"` serves cited runbook excerpts. `enable_bedrock_kb = false` keeps optional Knowledge Base IAM scaffolding disabled. The offline checks use no AWS resources. A live deployment can incur AWS charges.
 
+The Lambda roles receive model invocation permissions when `llm_provider = "bedrock"`. The ingest role is scoped to the embedding model and the query role is scoped to `bedrock_llm_model_id`.
+
 S3, CloudWatch Logs, and Lambda use their service encryption defaults. To use an existing customer-managed key, see [Customer-managed KMS encryption](docs/CUSTOMER-MANAGED-ENCRYPTION.md).
 
 To collect S3 bucket access logs in a separate bucket, see [S3 server access logging](docs/RUNBOOK-rag-pipeline-ops.md#s3-server-access-logging).
