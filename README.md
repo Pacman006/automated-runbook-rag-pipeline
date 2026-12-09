@@ -8,10 +8,10 @@ Keep on-call troubleshooting guidance searchable as runbooks change in Git. GitH
 make test
 make local-demo
 make drill
-(cd terraform && terraform fmt -check -recursive && terraform init -backend=false && terraform validate)
+(cd terraform && terraform fmt -check -recursive && terraform init -backend=false -lockfile=readonly && terraform validate)
 ```
 
-Local Python checks use the standard library. The Terraform command downloads providers and validates the configuration without initializing a remote backend. Checkov runs in CI in reporting mode, so its findings remain available for review.
+Local Python checks use the standard library. Terraform verifies provider packages against the committed lockfile and validates the configuration without initializing a remote backend. Checkov runs in CI in reporting mode, so its findings remain available for review.
 
 ## Cost and identity defaults
 

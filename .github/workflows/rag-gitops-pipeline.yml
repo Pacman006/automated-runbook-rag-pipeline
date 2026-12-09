@@ -48,11 +48,11 @@ jobs:
         working-directory: terraform
         run: |
           terraform fmt -check -recursive
-          terraform init -backend=false
+          terraform init -backend=false -lockfile=readonly
           terraform validate
 
       - name: Run Checkov IaC security scan
-        uses: bridgecrewio/checkov-action@v12
+        uses: bridgecrewio/checkov-action@fbad74212186c2f7e34d7c9ca11520926da12d14 # v12
         with:
           directory: terraform
           framework: terraform
