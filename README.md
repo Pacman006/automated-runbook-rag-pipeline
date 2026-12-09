@@ -19,6 +19,8 @@ Local Python checks use the standard library. Terraform verifies provider packag
 
 S3, CloudWatch Logs, and Lambda use their service encryption defaults. To use an existing customer-managed key, see [Customer-managed KMS encryption](docs/CUSTOMER-MANAGED-ENCRYPTION.md).
 
+To collect S3 bucket access logs in a separate bucket, see [S3 server access logging](docs/RUNBOOK-rag-pipeline-ops.md#s3-server-access-logging).
+
 ## Connect a deployed stack to GitHub
 
 1. Set `github_repository` and `aws_region` in your deployment configuration. Set `create_github_oidc_provider = false` if the AWS account already has the GitHub OIDC provider. The sync role trusts the configured repository's `main` branch.

@@ -64,6 +64,20 @@ variable "customer_managed_kms_key_arn" {
   }
 }
 
+variable "s3_access_log_bucket_name" {
+  description = "Name of an existing same-account, same-Region S3 bucket for server access logs"
+  type        = string
+  default     = null
+
+  validation {
+    condition = (
+      var.s3_access_log_bucket_name == null ||
+      can(regex("^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$", var.s3_access_log_bucket_name))
+    )
+    error_message = "Use the destination bucket name. Leave this unset to disable S3 server access logging."
+  }
+}
+
 variable "bedrock_llm_model_id" {
   description = "Amazon Bedrock model ID when llm_provider = 'bedrock'"
   type        = string
