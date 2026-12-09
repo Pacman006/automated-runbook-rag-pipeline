@@ -134,7 +134,7 @@ resource "aws_iam_role_policy" "ingest_least_priv" {
   role = aws_iam_role.ingest_lambda.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -164,13 +164,14 @@ resource "aws_iam_role_policy" "ingest_least_priv" {
         Effect   = "Allow"
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = local.index_object_arn_pattern
-      },
+      }
+      ], var.llm_provider == "bedrock" ? [
       {
         Effect   = "Allow"
         Action   = ["bedrock:InvokeModel"]
         Resource = "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.titan-embed-text-v2:0"
       }
-    ]
+    ] : [])
   })
 }
 
@@ -191,7 +192,7 @@ resource "aws_iam_role_policy" "query_least_priv" {
   role = aws_iam_role.query_lambda.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([
       {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
@@ -206,13 +207,14 @@ resource "aws_iam_role_policy" "query_least_priv" {
         Effect   = "Allow"
         Action   = ["s3:GetObject"]
         Resource = local.index_object_arn_pattern
-      },
+      }
+      ], var.llm_provider == "bedrock" ? [
       {
         Effect   = "Allow"
         Action   = ["bedrock:InvokeModel"]
         Resource = "arn:aws:bedrock:${var.aws_region}::foundation-model/${var.bedrock_llm_model_id}"
       }
-    ]
+    ] : [])
   })
 }
 
