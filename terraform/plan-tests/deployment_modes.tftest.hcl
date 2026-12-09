@@ -206,18 +206,52 @@ run "opt_in_plan_enables_security_controls_and_vpc_attachment" {
         for function in [aws_lambda_function.ingest, aws_lambda_function.query] :
         toset(one(function.vpc_config).subnet_ids) == var.lambda_vpc.subnet_ids &&
         toset(one(function.vpc_config).security_group_ids) == var.lambda_vpc.security_group_ids
-      ]) &&
+      ])
+    )
+    error_message = "Both Lambdas must use the selected VPC and reserved concurrency."
+  }
+
+  assert {
+    condition = (
       length(aws_iam_role_policy.lambda_vpc) == 2 &&
       alltrue([
         for name, policy in aws_iam_role_policy.lambda_vpc :
+        length(jsondecode(policy.policy).Statement) == 2 &&
         one([
           for statement in jsondecode(policy.policy).Statement :
-          statement.Condition.ArnEquals["lambda:SourceFunctionArn"]
+          statement.Resource == "*" && !can(statement.Condition) &&
+          toset(statement.Action) == toset([
+            "ec2:CreateNetworkInterface",
+            "ec2:DescribeNetworkInterfaces",
+            "ec2:DescribeSubnets",
+            "ec2:DeleteNetworkInterface",
+            "ec2:AssignPrivateIpAddresses",
+            "ec2:UnassignPrivateIpAddresses",
+          ])
+          if statement.Effect == "Allow"
+        ]) &&
+        one([
+          for statement in jsondecode(policy.policy).Statement :
+          statement.Resource == "*" &&
+          toset(statement.Action) == toset([
+            "ec2:CreateNetworkInterface",
+            "ec2:DescribeNetworkInterfaces",
+            "ec2:DescribeSubnets",
+            "ec2:DeleteNetworkInterface",
+            "ec2:AssignPrivateIpAddresses",
+            "ec2:UnassignPrivateIpAddresses",
+            "ec2:DetachNetworkInterface",
+          ]) &&
+          jsonencode(statement.Condition) == jsonencode({
+            ArnEquals = {
+              "lambda:SourceFunctionArn" = "arn:aws:lambda:ap-southeast-2:123456789012:function:offline-runbook-rag-${name}"
+            }
+          })
           if statement.Effect == "Deny"
-        ]) == "arn:aws:lambda:ap-southeast-2:123456789012:function:offline-runbook-rag-${name}"
+        ])
       ])
     )
-    error_message = "Both Lambdas must use the selected VPC and capacity while denying network interface calls from function code."
+    error_message = "Each execution-role policy must allow the documented Lambda network actions and deny them from its own function code."
   }
 }
 

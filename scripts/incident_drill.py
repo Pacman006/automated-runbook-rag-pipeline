@@ -99,6 +99,7 @@ def verify_concurrent_writes(s3):
 
 
 def main():
+    rebuild_started = perf_counter()
     s3 = MemoryS3()
     malformed_key = "runbooks/malformed input.md"
     known_key = CASES[0][1]
@@ -108,6 +109,7 @@ def main():
         patch.object(ingest_handler, "INDEX_MODE", "free_tier_s3"),
     ):
         require_retrieval(s3.write_notification(known_key))
+        rebuild_ms = (perf_counter() - rebuild_started) * 1000
 
         s3.objects[ingest_handler.INDEX_KEY] = b'{"documents":'
         s3.objects[malformed_key] = b"\xff# Invalid UTF-8 Markdown"
@@ -133,6 +135,7 @@ def main():
     print("PASS: corrupt index rebuilt and malformed Markdown excluded")
     print("PASS: 4/4 retrieval cases restored and deletion replay handled")
     print("PASS: overlapping index writes preserved both updates")
+    print(f"Local rebuild time from checkout with an empty index: {rebuild_ms:.2f} ms")
     print(f"Local recovery time: {elapsed_ms:.2f} ms")
     return 0
 
