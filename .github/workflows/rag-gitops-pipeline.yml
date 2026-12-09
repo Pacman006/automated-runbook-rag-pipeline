@@ -1,0 +1,85 @@
+name: Runbook RAG GitOps CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-code-and-iac:
+    name: Validate code and infrastructure
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run baseline suite, retrieval benchmark and incident drill
+        run: |
+          python3 -m py_compile src/ingest/handler.py src/query/handler.py scripts/local_rag_test.py scripts/incident_drill.py
+          make test local-demo drill
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check Terraform formatting and validate
+        working-directory: terraform
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
+      - name: Run Checkov IaC security scan
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: terraform
+          framework: terraform
+          soft_fail: true
+
+  sync-runbooks-to-s3:
+    name: Sync Markdown runbooks to S3
+    needs: validate-code-and-iac
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: runbook-s3-sync
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+      RUNBOOKS_S3_BUCKET: ${{ secrets.RUNBOOKS_S3_BUCKET }}
+    steps:
+      - name: Check AWS sync configuration
+        run: |
+          if [[ -z "$AWS_ROLE_ARN" && -z "$RUNBOOKS_S3_BUCKET" ]]; then
+            echo "AWS sync skipped because both repository secrets are unset." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ -z "$AWS_ROLE_ARN" || -z "$RUNBOOKS_S3_BUCKET" ]]; then
+            echo "::error::Set both AWS_ROLE_ARN and RUNBOOKS_S3_BUCKET to enable AWS sync."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.AWS_ROLE_ARN != '' && env.RUNBOOKS_S3_BUCKET != ''
+        with:
+          persist-credentials: false
+
+      - name: Assume AWS role through GitHub OIDC
+        if: env.AWS_ROLE_ARN != '' && env.RUNBOOKS_S3_BUCKET != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Upload and prune Markdown runbooks
+        if: env.AWS_ROLE_ARN != '' && env.RUNBOOKS_S3_BUCKET != ''
+        run: aws s3 sync ./runbooks "s3://${RUNBOOKS_S3_BUCKET}/runbooks/" --delete --exclude "*" --include "*.md"

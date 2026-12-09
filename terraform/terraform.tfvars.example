@@ -1,0 +1,7 @@
+aws_region                  = "ap-south-1"
+project_name                = "runbook-rag-pipeline"
+environment                 = "dev"
+github_repository           = "Pacman006/automated-runbook-rag-pipeline"
+create_github_oidc_provider = true
+llm_provider                = "extractive_fallback"
+enable_bedrock_kb           = false

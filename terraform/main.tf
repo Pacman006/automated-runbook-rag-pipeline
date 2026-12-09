@@ -1,0 +1,270 @@
+resource "random_id" "bucket_suffix" {
+  byte_length = 4
+}
+
+# ==============================================================================
+# 1. Amazon S3 Runbook & Index Storage (Checkov-hardened: AES256, Versioned, Private)
+# ==============================================================================
+resource "aws_s3_bucket" "runbooks" {
+  bucket        = "${var.project_name}-${random_id.bucket_suffix.hex}"
+  force_destroy = true # Enables clean teardown in PoC; set false in production
+}
+
+resource "aws_s3_bucket_public_access_block" "runbooks" {
+  bucket                  = aws_s3_bucket.runbooks.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_versioning" "runbooks" {
+  bucket = aws_s3_bucket.runbooks.id
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "runbooks" {
+  bucket = aws_s3_bucket.runbooks.id
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "require_https" {
+  bucket = aws_s3_bucket.runbooks.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "s3:*"
+      Resource  = [aws_s3_bucket.runbooks.arn, "${aws_s3_bucket.runbooks.arn}/*"]
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+}
+
+# ==============================================================================
+# 2. Packaging & Least-Privilege IAM Roles for Ingest & Query Lambdas
+# ==============================================================================
+data "archive_file" "ingest_zip" {
+  type        = "zip"
+  source_file = "${path.module}/../src/ingest/handler.py"
+  output_path = "${path.module}/ingest_lambda.zip"
+}
+
+data "archive_file" "query_zip" {
+  type        = "zip"
+  source_file = "${path.module}/../src/query/handler.py"
+  output_path = "${path.module}/query_lambda.zip"
+}
+
+resource "aws_iam_role" "ingest_lambda" {
+  name = "${var.project_name}-ingest-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "ingest_least_priv" {
+  name = "${var.project_name}-ingest-policy"
+  role = aws_iam_role.ingest_lambda.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.lambda["ingest"].arn}:*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = aws_s3_bucket.runbooks.arn
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${aws_s3_bucket.runbooks.arn}/runbooks/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject", "s3:PutObject"]
+        Resource = "${aws_s3_bucket.runbooks.arn}/index/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["bedrock:InvokeModel"]
+        Resource = "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.titan-embed-text-v2:0"
+      }
+    ]
+  })
+}
+
+resource "aws_iam_role" "query_lambda" {
+  name = "${var.project_name}-query-role"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "lambda.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "query_least_priv" {
+  name = "${var.project_name}-query-policy"
+  role = aws_iam_role.query_lambda.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+        Resource = "${aws_cloudwatch_log_group.lambda["query"].arn}:*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["s3:GetObject"]
+        Resource = "${aws_s3_bucket.runbooks.arn}/index/*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["bedrock:InvokeModel"]
+        Resource = "arn:aws:bedrock:${var.aws_region}::foundation-model/${var.bedrock_llm_model_id}"
+      }
+    ]
+  })
+}
+
+# ==============================================================================
+# 3. Lambda Functions + S3 Event Notification Trigger
+# ==============================================================================
+resource "aws_lambda_function" "ingest" {
+  function_name                  = "${var.project_name}-ingest"
+  role                           = aws_iam_role.ingest_lambda.arn
+  handler                        = "handler.lambda_handler"
+  runtime                        = "python3.11"
+  filename                       = data.archive_file.ingest_zip.output_path
+  source_code_hash               = data.archive_file.ingest_zip.output_base64sha256
+  timeout                        = 30
+  memory_size                    = 256
+  reserved_concurrent_executions = 1
+  depends_on                     = [aws_iam_role_policy.ingest_least_priv]
+
+  environment {
+    variables = {
+      RUNBOOKS_BUCKET = aws_s3_bucket.runbooks.id
+      INDEX_KEY       = "index/runbook_chunks.json"
+      INDEX_MODE      = var.llm_provider == "bedrock" ? "bedrock" : "free_tier_s3"
+    }
+  }
+}
+
+resource "aws_lambda_permission" "allow_s3_ingest" {
+  statement_id   = "AllowExecutionFromS3Runbooks"
+  action         = "lambda:InvokeFunction"
+  function_name  = aws_lambda_function.ingest.function_name
+  principal      = "s3.amazonaws.com"
+  source_arn     = aws_s3_bucket.runbooks.arn
+  source_account = data.aws_caller_identity.current.account_id
+}
+
+resource "aws_s3_bucket_notification" "runbooks_trigger" {
+  bucket     = aws_s3_bucket.runbooks.id
+  depends_on = [aws_lambda_permission.allow_s3_ingest]
+
+  lambda_function {
+    lambda_function_arn = aws_lambda_function.ingest.arn
+    events              = ["s3:ObjectCreated:*", "s3:ObjectRemoved:*"]
+    filter_prefix       = "runbooks/"
+    filter_suffix       = ".md"
+  }
+}
+
+resource "aws_lambda_function" "query" {
+  function_name    = "${var.project_name}-query"
+  role             = aws_iam_role.query_lambda.arn
+  handler          = "handler.lambda_handler"
+  runtime          = "python3.11"
+  filename         = data.archive_file.query_zip.output_path
+  source_code_hash = data.archive_file.query_zip.output_base64sha256
+  timeout          = 30
+  memory_size      = 256
+  depends_on       = [aws_iam_role_policy.query_least_priv]
+
+  environment {
+    variables = {
+      RUNBOOKS_BUCKET      = aws_s3_bucket.runbooks.id
+      INDEX_KEY            = "index/runbook_chunks.json"
+      LLM_PROVIDER         = var.llm_provider
+      BEDROCK_LLM_MODEL_ID = var.bedrock_llm_model_id
+    }
+  }
+}
+
+# ==============================================================================
+# 4. API Gateway HTTP API exposing POST /ask
+# ==============================================================================
+resource "aws_apigatewayv2_api" "rag_api" {
+  name          = "${var.project_name}-api"
+  protocol_type = "HTTP"
+}
+
+resource "aws_apigatewayv2_integration" "query_lambda" {
+  api_id                 = aws_apigatewayv2_api.rag_api.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = aws_lambda_function.query.invoke_arn
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_route" "ask" {
+  api_id             = aws_apigatewayv2_api.rag_api.id
+  route_key          = "POST /ask"
+  target             = "integrations/${aws_apigatewayv2_integration.query_lambda.id}"
+  authorization_type = "AWS_IAM"
+}
+
+resource "aws_apigatewayv2_stage" "default" {
+  api_id      = aws_apigatewayv2_api.rag_api.id
+  name        = "$default"
+  auto_deploy = true
+}
+
+resource "aws_lambda_permission" "apigw_invoke_query" {
+  statement_id  = "AllowExecutionFromAPIGateway"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.query.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.rag_api.execution_arn}/*/POST/ask"
+}
+
+resource "aws_cloudwatch_log_group" "lambda" {
+  for_each          = toset(["ingest", "query"])
+  name              = "/aws/lambda/${var.project_name}-${each.key}"
+  retention_in_days = 14
+}
+
+resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
+  for_each            = aws_cloudwatch_log_group.lambda
+  alarm_name          = "${var.project_name}-${each.key}-errors"
+  namespace           = "AWS/Lambda"
+  metric_name         = "Errors"
+  dimensions          = { FunctionName = "${var.project_name}-${each.key}" }
+  statistic           = "Sum"
+  period              = 60
+  evaluation_periods  = 1
+  threshold           = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+}
