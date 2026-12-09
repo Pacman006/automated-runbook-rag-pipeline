@@ -403,4 +403,15 @@ resource "aws_cloudwatch_metric_alarm" "api_5xx" {
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
   treat_missing_data  = "notBreaching"
+  alarm_actions       = var.api_5xx_alarm_topic_arn == null ? [] : [var.api_5xx_alarm_topic_arn]
+  actions_enabled     = true
+
+  lifecycle {
+    precondition {
+      condition = var.api_5xx_alarm_topic_arn == null ? true : startswith(
+        var.api_5xx_alarm_topic_arn, "arn:aws:sns:${var.aws_region}:"
+      )
+      error_message = "The 5xx alarm SNS topic must be in the deployment Region."
+    }
+  }
 }

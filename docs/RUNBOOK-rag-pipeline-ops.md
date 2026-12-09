@@ -28,6 +28,36 @@ Compare the measured outage and missing changes with both targets. Keep Git rest
 - For a query failure, check the `<project-name>-api-5xx` alarm. It evaluates the HTTP API's `5xx` metric every minute. Look up the API Gateway request ID in `/aws/apigateway/<project-name>` and use the Lambda logs and sampled traces to investigate integration failures. [HTTP API CloudWatch metrics](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-metrics.html)
 - For exhausted ingest retries, inspect `<project-name>-ingest-failures` in Amazon SQS. Match the message's `RequestID` and error attributes to the ingest Lambda logs. After fixing the cause, re-upload the affected runbook to trigger ingestion from the current S3 object. Failed events expire after 14 days.
 
+## Send API error alerts to on-call
+
+Set `api_5xx_alarm_topic_arn` to an existing SNS topic in the stack's Region. Use a topic with a confirmed on-call subscription. The alarm publishes when it enters `ALARM`. With the setting omitted, observe the alarm in CloudWatch. [CloudWatch alarm notifications](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Notify_Users_Alarm_Changes.html)
+
+```hcl
+api_5xx_alarm_topic_arn = "arn:aws:sns:ap-southeast-2:123456789012:runbook-alerts"
+```
+
+Ask the topic owner to merge this statement into the topic's existing access policy. Replace the sample alarm and topic ARNs and use the alarm owner's account ID for `aws:SourceAccount`.
+
+```json
+{
+  "Sid": "AllowRunbookApiAlarmPublish",
+  "Effect": "Allow",
+  "Principal": {"Service": "cloudwatch.amazonaws.com"},
+  "Action": "sns:Publish",
+  "Resource": "arn:aws:sns:ap-southeast-2:123456789012:runbook-alerts",
+  "Condition": {
+    "ArnEquals": {
+      "aws:SourceArn": "arn:aws:cloudwatch:ap-southeast-2:123456789012:alarm:runbook-rag-pipeline-api-5xx"
+    },
+    "StringEquals": {"aws:SourceAccount": "123456789012"}
+  }
+}
+```
+
+For an encrypted topic, use a customer-managed KMS key whose policy allows the CloudWatch service principal to call `kms:GenerateDataKey*` and `kms:Decrypt`. [Encrypted SNS topics for CloudWatch alarms](https://repost.aws/knowledge-center/cloudwatch-configure-alarm-sns)
+
+For delivery verification, use a test stack and an approved test subscriber. Trigger one controlled `5xx`, check the alarm history for a successful SNS action, and confirm the subscriber received the matching alarm name and state. Restore a healthy query after the test. [SNS notification troubleshooting](https://repost.aws/knowledge-center/cloudwatch-receive-sns-for-alarm-trigger)
+
 ## S3 server access logging
 
 Set `s3_access_log_bucket_name` in `terraform/terraform.tfvars` to use an existing, separate general-purpose bucket in the same account and Region. Use SSE-S3 on the destination and keep Object Lock and Requester Pays disabled there. The destination bucket owner manages its access controls, lifecycle, and retention. [S3 log destination requirements](https://docs.aws.amazon.com/AmazonS3/latest/userguide/enable-server-access-logging.html)

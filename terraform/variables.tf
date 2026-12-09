@@ -14,6 +14,20 @@ variable "environment" {
   default = "dev"
 }
 
+variable "api_5xx_alarm_topic_arn" {
+  description = "Optional ARN of an existing SNS topic for API Gateway 5xx alarm notifications"
+  type        = string
+  default     = null
+
+  validation {
+    condition = var.api_5xx_alarm_topic_arn == null || can(regex(
+      "^arn:aws:sns:[a-z0-9-]+:[0-9]{12}:([A-Za-z0-9_-]{1,256}|[A-Za-z0-9_-]{1,251}[.]fifo)$",
+      var.api_5xx_alarm_topic_arn
+    ))
+    error_message = "Provide a valid Amazon SNS topic ARN for the 5xx alarm."
+  }
+}
+
 variable "github_repository" {
   description = "GitHub org/repo allowed to assume the OIDC deployment role (e.g., Pacman006/automated-runbook-rag-pipeline)"
   type        = string

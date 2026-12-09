@@ -135,10 +135,11 @@ run "default_plan_uses_service_controls_and_managed_networking" {
       aws_cloudwatch_metric_alarm.api_5xx.period == 60 &&
       aws_cloudwatch_metric_alarm.api_5xx.threshold == 1 &&
       aws_cloudwatch_metric_alarm.api_5xx.treat_missing_data == "notBreaching" &&
+      length(aws_cloudwatch_metric_alarm.api_5xx.alarm_actions) == 0 &&
       length(aws_lambda_function.query.dead_letter_config) == 0 &&
       one(aws_lambda_function.ingest.dead_letter_config).target_arn == aws_sqs_queue.ingest_failures.arn
     )
-    error_message = "The HTTP API must alarm on 5xx responses and asynchronous ingestion must retain its failure queue."
+    error_message = "Default plans must alarm on HTTP 5xx without an SNS destination and retain the ingest failure queue."
   }
 }
 
@@ -146,6 +147,7 @@ run "opt_in_plan_enables_security_controls_and_vpc_attachment" {
   command = plan
 
   variables {
+    api_5xx_alarm_topic_arn      = "arn:aws:sns:ap-southeast-2:123456789012:runbook-alerts"
     customer_managed_kms_key_arn = "arn:aws:kms:ap-southeast-2:123456789012:key/01234567-89ab-4def-8123-456789abcdef"
     s3_access_log_bucket_name    = "offline-access-logs"
     lambda_reserved_concurrency  = { ingest = 2, query = 4 }
@@ -158,6 +160,16 @@ run "opt_in_plan_enables_security_controls_and_vpc_attachment" {
       subnet_ids         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
       security_group_ids = ["sg-0123456789abcdef0"]
     }
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.api_5xx.actions_enabled &&
+      toset(aws_cloudwatch_metric_alarm.api_5xx.alarm_actions) == toset([var.api_5xx_alarm_topic_arn]) &&
+      length(coalesce(aws_cloudwatch_metric_alarm.api_5xx.ok_actions, toset([]))) == 0 &&
+      length(coalesce(aws_cloudwatch_metric_alarm.api_5xx.insufficient_data_actions, toset([]))) == 0
+    )
+    error_message = "The API alarm must notify only the configured SNS topic when it enters ALARM."
   }
 
   assert {
@@ -359,4 +371,24 @@ run "reject_vpc_without_security_groups" {
   }
 
   expect_failures = [var.lambda_vpc]
+}
+
+run "reject_non_sns_alarm_destination" {
+  command = plan
+
+  variables {
+    api_5xx_alarm_topic_arn = "arn:aws:sqs:ap-southeast-2:123456789012:runbook-alerts"
+  }
+
+  expect_failures = [var.api_5xx_alarm_topic_arn]
+}
+
+run "reject_cross_region_alarm_topic" {
+  command = plan
+
+  variables {
+    api_5xx_alarm_topic_arn = "arn:aws:sns:ap-southeast-1:123456789012:runbook-alerts"
+  }
+
+  expect_failures = [aws_cloudwatch_metric_alarm.api_5xx]
 }

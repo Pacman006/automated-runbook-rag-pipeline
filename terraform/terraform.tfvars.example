@@ -6,6 +6,9 @@ create_github_oidc_provider = true
 llm_provider                = "extractive_fallback"
 enable_bedrock_kb           = false
 
+# Optional. Use an existing SNS topic in the deployment Region.
+# api_5xx_alarm_topic_arn = "arn:aws:sns:ap-south-1:123456789012:runbook-alerts"
+
 # Optional. Use an existing enabled symmetric key in this Region and account.
 # customer_managed_kms_key_arn = "arn:aws:kms:ap-south-1:123456789012:key/01234567-89ab-4def-8123-456789abcdef"
 
