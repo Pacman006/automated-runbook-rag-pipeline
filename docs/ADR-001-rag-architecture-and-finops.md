@@ -9,3 +9,19 @@ The offline harness and CI use no AWS resources. Live requests can incur AWS cha
 GitHub Actions uses short-lived IAM OIDC credentials scoped to the repository's `main` ref. The sync role can change objects only under `runbooks/`. The index is written by the ingest Lambda and read by the query Lambda.
 
 The ingest Lambda uses an S3 conditional write against the index ETag. If another invocation changes the index between the read and the write, ingestion reloads the new index and reapplies the notification. This lets the function share the account's Lambda concurrency pool while preserving concurrent index updates.
+
+## Checkov review
+
+The stack configures API Gateway access logs and Lambda tracing. CloudWatch retains all three log groups for 365 days. S3 expires noncurrent versions under `index/` after 30 days and aborts incomplete multipart uploads after 7 days. A TLS-only, SQS-encrypted dead-letter queue retains failed asynchronous ingest events for 14 days.
+
+Checkov 3.4.10 reported 21 findings before this change and 15 afterward. Seven original findings cleared. The dedicated API access log group added one customer-managed KMS finding. CI continues to display all findings.
+
+| Remaining check | Count | Decision |
+| --- | ---: | --- |
+| `CKV_AWS_115` | 2 | Both functions share the regional concurrency pool so the stack supports accounts with a 10-execution quota. Conditional S3 writes protect the index. |
+| `CKV_AWS_116` | 1 | The query function is invoked synchronously. Query failures surface in the API response and can be investigated through the API access logs and Lambda logs. |
+| `CKV_AWS_117` | 2 | Both functions call AWS service endpoints. A VPC requirement would need approved subnets, endpoint or egress routing, and the associated IAM permissions. |
+| `CKV_AWS_144` | 1 | Cross-region replication requires a destination Region and bucket, plus agreement on data residency and retention. |
+| `CKV_AWS_145`, `CKV_AWS_158`, `CKV_AWS_173` | 6 | S3, CloudWatch Logs, and Lambda environment variables use service-managed encryption. Customer-managed keys require key ownership, rotation, and service-specific key policies. |
+| `CKV_AWS_18` | 1 | S3 server access logging requires a separate log destination and a log delivery policy. |
+| `CKV_AWS_272` | 2 | Lambda code signing requires a signing profile and a release pipeline that delivers signed packages. |

@@ -25,6 +25,35 @@ resource "aws_s3_bucket_versioning" "runbooks" {
   }
 }
 
+resource "aws_s3_bucket_lifecycle_configuration" "runbooks" {
+  bucket     = aws_s3_bucket.runbooks.id
+  depends_on = [aws_s3_bucket_versioning.runbooks]
+
+  rule {
+    id     = "expire-old-index-versions"
+    status = "Enabled"
+
+    filter {
+      prefix = "index/"
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 30
+    }
+  }
+
+  rule {
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
+
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
 resource "aws_s3_bucket_server_side_encryption_configuration" "runbooks" {
   bucket = aws_s3_bucket.runbooks.id
   rule {
@@ -63,6 +92,26 @@ data "archive_file" "query_zip" {
   output_path = "${path.module}/query_lambda.zip"
 }
 
+resource "aws_sqs_queue" "ingest_failures" {
+  name                      = "${var.project_name}-ingest-failures"
+  message_retention_seconds = 1209600 # 14 days
+  sqs_managed_sse_enabled   = true
+}
+
+resource "aws_sqs_queue_policy" "ingest_failures_require_https" {
+  queue_url = aws_sqs_queue.ingest_failures.url
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Deny"
+      Principal = "*"
+      Action    = "sqs:*"
+      Resource  = aws_sqs_queue.ingest_failures.arn
+      Condition = { Bool = { "aws:SecureTransport" = "false" } }
+    }]
+  })
+}
+
 resource "aws_iam_role" "ingest_lambda" {
   name = "${var.project_name}-ingest-role"
   assume_role_policy = jsonencode({
@@ -85,6 +134,16 @@ resource "aws_iam_role_policy" "ingest_least_priv" {
         Effect   = "Allow"
         Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
         Resource = "${aws_cloudwatch_log_group.lambda["ingest"].arn}:*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["sqs:SendMessage"]
+        Resource = aws_sqs_queue.ingest_failures.arn
       },
       {
         Effect   = "Allow"
@@ -135,6 +194,11 @@ resource "aws_iam_role_policy" "query_least_priv" {
       },
       {
         Effect   = "Allow"
+        Action   = ["xray:PutTraceSegments", "xray:PutTelemetryRecords"]
+        Resource = "*"
+      },
+      {
+        Effect   = "Allow"
         Action   = ["s3:GetObject"]
         Resource = "${aws_s3_bucket.runbooks.arn}/index/*"
       },
@@ -160,6 +224,14 @@ resource "aws_lambda_function" "ingest" {
   timeout          = 30
   memory_size      = 256
   depends_on       = [aws_iam_role_policy.ingest_least_priv]
+
+  dead_letter_config {
+    target_arn = aws_sqs_queue.ingest_failures.arn
+  }
+
+  tracing_config {
+    mode = "Active"
+  }
 
   environment {
     variables = {
@@ -202,6 +274,10 @@ resource "aws_lambda_function" "query" {
   memory_size      = 256
   depends_on       = [aws_iam_role_policy.query_least_priv]
 
+  tracing_config {
+    mode = "Active"
+  }
+
   environment {
     variables = {
       RUNBOOKS_BUCKET      = aws_s3_bucket.runbooks.id
@@ -238,6 +314,19 @@ resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.rag_api.id
   name        = "$default"
   auto_deploy = true
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.api_access.arn
+    format = jsonencode({
+      requestId          = "$context.requestId"
+      requestTimeEpoch   = "$context.requestTimeEpoch"
+      routeKey           = "$context.routeKey"
+      status             = "$context.status"
+      integrationStatus  = "$context.integration.integrationStatus"
+      integrationLatency = "$context.integration.latency"
+      responseLatency    = "$context.responseLatency"
+    })
+  }
 }
 
 resource "aws_lambda_permission" "apigw_invoke_query" {
@@ -251,7 +340,12 @@ resource "aws_lambda_permission" "apigw_invoke_query" {
 resource "aws_cloudwatch_log_group" "lambda" {
   for_each          = toset(["ingest", "query"])
   name              = "/aws/lambda/${var.project_name}-${each.key}"
-  retention_in_days = 14
+  retention_in_days = 365
+}
+
+resource "aws_cloudwatch_log_group" "api_access" {
+  name              = "/aws/apigateway/${var.project_name}"
+  retention_in_days = 365
 }
 
 resource "aws_cloudwatch_metric_alarm" "lambda_errors" {
