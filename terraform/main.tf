@@ -151,16 +151,15 @@ resource "aws_iam_role_policy" "query_least_priv" {
 # 3. Lambda Functions + S3 Event Notification Trigger
 # ==============================================================================
 resource "aws_lambda_function" "ingest" {
-  function_name                  = "${var.project_name}-ingest"
-  role                           = aws_iam_role.ingest_lambda.arn
-  handler                        = "handler.lambda_handler"
-  runtime                        = "python3.11"
-  filename                       = data.archive_file.ingest_zip.output_path
-  source_code_hash               = data.archive_file.ingest_zip.output_base64sha256
-  timeout                        = 30
-  memory_size                    = 256
-  reserved_concurrent_executions = 1
-  depends_on                     = [aws_iam_role_policy.ingest_least_priv]
+  function_name    = "${var.project_name}-ingest"
+  role             = aws_iam_role.ingest_lambda.arn
+  handler          = "handler.lambda_handler"
+  runtime          = "python3.11"
+  filename         = data.archive_file.ingest_zip.output_path
+  source_code_hash = data.archive_file.ingest_zip.output_base64sha256
+  timeout          = 30
+  memory_size      = 256
+  depends_on       = [aws_iam_role_policy.ingest_least_priv]
 
   environment {
     variables = {

@@ -22,6 +22,7 @@ INDEX_BUCKET = os.getenv("RUNBOOKS_BUCKET", "")
 INDEX_KEY = os.getenv("INDEX_KEY", "index/runbook_chunks.json")
 INDEX_MODE = os.getenv("INDEX_MODE", "free_tier_s3")
 EMBEDDING_MODEL_ID = os.getenv("BEDROCK_EMBED_MODEL_ID", "amazon.titan-embed-text-v2:0")
+INDEX_WRITE_ATTEMPTS = 6
 
 
 def tokenize(text: str) -> List[str]:
@@ -102,47 +103,27 @@ def get_bedrock_embedding(client, text: str) -> List[float]:
     return payload.get("embedding", [])
 
 
-def load_existing_index(s3_client, bucket: str) -> Dict | None:
+def load_existing_index(s3_client, bucket: str) -> tuple[Dict | None, str | None]:
     try:
-        with s3_client.get_object(Bucket=bucket, Key=INDEX_KEY)["Body"] as body:
-            index_data = json.load(body)
+        response = s3_client.get_object(Bucket=bucket, Key=INDEX_KEY)
     except s3_client.exceptions.NoSuchKey:
-        return None
+        return None, None
+
+    etag = response["ETag"]
+    try:
+        with response["Body"] as body:
+            index_data = json.load(body)
     except (json.JSONDecodeError, UnicodeDecodeError):
         logger.warning("Runbook index is unreadable. Rebuilding from S3.")
-        return None
+        return None, etag
 
     if not isinstance(index_data, dict) or not isinstance(index_data.get("documents"), dict):
         logger.warning("Runbook index has an invalid document map. Rebuilding from S3.")
-        return None
-    return index_data
+        return None, etag
+    return index_data, etag
 
 
-def lambda_handler(event, context):
-    records = event.get("Records", [])
-    keys = {
-        unquote_plus(record["s3"]["object"]["key"])
-        for record in records
-    }
-    keys = {key for key in keys if key.startswith("runbooks/") and key.endswith(".md")}
-    if not keys:
-        return {"statusCode": 200, "indexed": []}
-
-    import boto3
-
-    s3 = boto3.client("s3")
-    bucket = INDEX_BUCKET or records[0]["s3"]["bucket"]["name"]
-    index_data = load_existing_index(s3, bucket)
-    if index_data is None:
-        index_data = {"documents": {}}
-        pages = s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="runbooks/")
-        keys = {
-            obj["Key"] for page in pages for obj in page.get("Contents", [])
-            if obj["Key"].endswith(".md")
-        }
-
-    docs = index_data["documents"]
-    bedrock = boto3.client("bedrock-runtime") if INDEX_MODE == "bedrock" else None
+def update_documents(s3, bucket, docs, keys, bedrock):
     updated_files = []
     for key in sorted(keys):
         try:
@@ -168,14 +149,48 @@ def lambda_handler(event, context):
             docs.pop(key, None)
         updated_files.append({"key": key, "chunks": len(chunks)})
         logger.info("Indexed %s into %d chunks (mode=%s)", key, len(chunks), INDEX_MODE)
+    return updated_files
 
-    index_data["updated_at"] = datetime.now(timezone.utc).isoformat()
-    index_data["index_mode"] = INDEX_MODE
-    s3.put_object(
-        Bucket=bucket,
-        Key=INDEX_KEY,
-        Body=json.dumps(index_data, indent=2).encode("utf-8"),
-        ContentType="application/json",
-    )
 
-    return {"statusCode": 200, "indexed": updated_files}
+def lambda_handler(event, context):
+    records = event.get("Records", [])
+    keys = {unquote_plus(record["s3"]["object"]["key"]) for record in records}
+    keys = {key for key in keys if key.startswith("runbooks/") and key.endswith(".md")}
+    if not keys:
+        return {"statusCode": 200, "indexed": []}
+
+    import boto3
+
+    s3 = boto3.client("s3")
+    bucket = INDEX_BUCKET or records[0]["s3"]["bucket"]["name"]
+    bedrock = boto3.client("bedrock-runtime") if INDEX_MODE == "bedrock" else None
+    for attempt in range(1, INDEX_WRITE_ATTEMPTS + 1):
+        index_data, etag = load_existing_index(s3, bucket)
+        index_keys = keys
+        if index_data is None:
+            index_data = {"documents": {}}
+            pages = s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix="runbooks/")
+            index_keys = {
+                obj["Key"] for page in pages for obj in page.get("Contents", [])
+                if obj["Key"].endswith(".md")
+            }
+
+        updated_files = update_documents(s3, bucket, index_data["documents"], index_keys, bedrock)
+        index_data["updated_at"] = datetime.now(timezone.utc).isoformat()
+        index_data["index_mode"] = INDEX_MODE
+        precondition = {"IfMatch": etag} if etag else {"IfNoneMatch": "*"}
+        try:
+            s3.put_object(
+                Bucket=bucket,
+                Key=INDEX_KEY,
+                Body=json.dumps(index_data, indent=2).encode("utf-8"),
+                ContentType="application/json",
+                **precondition,
+            )
+            return {"statusCode": 200, "indexed": updated_files}
+        except s3.exceptions.ClientError as exc:
+            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            # A competing write or delete invalidated the snapshot. Re-read and merge.
+            if status not in (404, 409, 412) or attempt == INDEX_WRITE_ATTEMPTS:
+                raise
+            logger.info("Index changed during write attempt %d. Retrying.", attempt)
