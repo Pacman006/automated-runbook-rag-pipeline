@@ -231,7 +231,15 @@ resource "aws_lambda_function" "ingest" {
   memory_size                    = 256
   reserved_concurrent_executions = lookup(var.lambda_reserved_concurrency, "ingest", -1)
   kms_key_arn                    = local.customer_managed_kms_key
-  depends_on                     = [aws_iam_role_policy.ingest_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
+  depends_on                     = [aws_iam_role_policy.ingest_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms, aws_iam_role_policy.lambda_vpc]
+
+  dynamic "vpc_config" {
+    for_each = local.lambda_vpc_config
+    content {
+      subnet_ids         = vpc_config.value.subnet_ids
+      security_group_ids = vpc_config.value.security_group_ids
+    }
+  }
 
   dead_letter_config {
     target_arn = aws_sqs_queue.ingest_failures.arn
@@ -283,7 +291,15 @@ resource "aws_lambda_function" "query" {
   memory_size                    = 256
   reserved_concurrent_executions = lookup(var.lambda_reserved_concurrency, "query", -1)
   kms_key_arn                    = local.customer_managed_kms_key
-  depends_on                     = [aws_iam_role_policy.query_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms]
+  depends_on                     = [aws_iam_role_policy.query_least_priv, aws_iam_role_policy.s3_kms, aws_iam_role_policy.lambda_logs_kms, aws_iam_role_policy.lambda_vpc]
+
+  dynamic "vpc_config" {
+    for_each = local.lambda_vpc_config
+    content {
+      subnet_ids         = vpc_config.value.subnet_ids
+      security_group_ids = vpc_config.value.security_group_ids
+    }
+  }
 
   tracing_config {
     mode = "Active"

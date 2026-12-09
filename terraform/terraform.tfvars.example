@@ -21,3 +21,9 @@ enable_bedrock_kb           = false
 #   ingest_zip_path = "ingest-signed.zip"
 #   query_zip_path  = "query-signed.zip"
 # }
+
+# Optional. Use private subnets and security groups from the same VPC.
+# lambda_vpc = {
+#   subnet_ids         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+#   security_group_ids = ["sg-0123456789abcdef0"]
+# }

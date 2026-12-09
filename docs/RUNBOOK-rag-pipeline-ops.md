@@ -76,3 +76,20 @@ lambda_code_signing = {
 ```
 
 Keep signed ZIPs available for both Terraform planning and deployment. With `lambda_code_signing` unset, Terraform packages the repository's source files locally. Review the evaluated plan to confirm which mode is active. The static Checkov report can recognize the optional association in the Terraform source.
+
+## Lambda VPC attachment
+
+Set `lambda_vpc` in `terraform/terraform.tfvars` to attach both functions to existing private subnets and security groups in the same VPC and Region. The Terraform identity needs the EC2 permissions Lambda uses to verify the VPC resources. The functions' execution roles let the Lambda service manage Hyperplane network interfaces. A scoped deny prevents function code from making the corresponding EC2 calls. [Lambda VPC permissions](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html)
+
+```hcl
+lambda_vpc = {
+  subnet_ids         = ["subnet-0123456789abcdef0", "subnet-0123456789abcdef1"]
+  security_group_ids = ["sg-0123456789abcdef0"]
+}
+```
+
+From every selected subnet, allow HTTPS to the same-Region S3 endpoint. A gateway endpoint can provide the route without NAT. For `llm_provider = "bedrock"`, also provide access to the Bedrock Runtime endpoint. If you use an interface endpoint for Bedrock, enable private DNS and allow HTTPS between the function and endpoint security groups. The network owner manages these prerequisites. [S3 gateway endpoints](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html), [Bedrock interface endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/vpc-interface-endpoints.html)
+
+Before removing the VPC option or tearing down an attached deployment, set `attach = false` within the existing `lambda_vpc` object and apply that detach first. This keeps the execution-role permissions required for network interface cleanup. After Lambda releases the interfaces it no longer needs, remove the object or proceed with teardown. Lambda can take up to 20 minutes to release an unused interface and retains interfaces used by other functions or published versions. [Hyperplane network interface lifecycle](https://docs.aws.amazon.com/lambda/latest/dg/configuration-vpc.html#configuration-vpc-enis)
+
+An unset `lambda_vpc` uses Lambda-managed networking. Check the evaluated plan to confirm attachment. The static Checkov report may count the optional VPC block even when it is inactive.

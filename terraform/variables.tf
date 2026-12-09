@@ -123,6 +123,27 @@ variable "lambda_code_signing" {
   }
 }
 
+variable "lambda_vpc" {
+  description = "Existing subnet and security group IDs for both Lambdas, with optional detach mode"
+  type = object({
+    subnet_ids         = set(string)
+    security_group_ids = set(string)
+    attach             = optional(bool, true)
+  })
+  default = null
+
+  validation {
+    condition = var.lambda_vpc == null ? true : try(
+      length(var.lambda_vpc.subnet_ids) >= 1 && length(var.lambda_vpc.subnet_ids) <= 16 &&
+      length(var.lambda_vpc.security_group_ids) >= 1 && length(var.lambda_vpc.security_group_ids) <= 5 &&
+      alltrue([for id in var.lambda_vpc.subnet_ids : can(regex("^subnet-([0-9a-f]{8}|[0-9a-f]{17})$", id))]) &&
+      alltrue([for id in var.lambda_vpc.security_group_ids : can(regex("^sg-([0-9a-f]{8}|[0-9a-f]{17})$", id))]),
+      false,
+    )
+    error_message = "Supply 1 to 16 existing subnet IDs and 1 to 5 existing security group IDs."
+  }
+}
+
 variable "bedrock_llm_model_id" {
   description = "Amazon Bedrock model ID when llm_provider = 'bedrock'"
   type        = string
