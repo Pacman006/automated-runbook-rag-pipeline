@@ -14,3 +14,10 @@ enable_bedrock_kb           = false
 
 # Optional. Leave Lambda's required unreserved capacity after adding these limits.
 # lambda_reserved_concurrency = { ingest = 2, query = 4 }
+
+# Optional. Download both AWS Signer outputs to the Terraform working directory.
+# lambda_code_signing = {
+#   config_arn      = "arn:aws:lambda:ap-south-1:123456789012:code-signing-config:csc-0123456789abcdef0"
+#   ingest_zip_path = "ingest-signed.zip"
+#   query_zip_path  = "query-signed.zip"
+# }

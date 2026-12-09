@@ -93,6 +93,36 @@ variable "lambda_reserved_concurrency" {
   }
 }
 
+variable "lambda_code_signing" {
+  description = "Existing Lambda code signing configuration and paths to the two pre-signed deployment ZIPs"
+  type = object({
+    config_arn      = string
+    ingest_zip_path = string
+    query_zip_path  = string
+  })
+  default = null
+
+  validation {
+    condition = var.lambda_code_signing == null ? true : can(regex(
+      "^arn:aws:lambda:[a-z0-9-]+:[0-9]{12}:code-signing-config:csc-[a-z0-9]+$",
+      var.lambda_code_signing.config_arn,
+    ))
+    error_message = "Use the full ARN of a Lambda code signing configuration."
+  }
+
+  validation {
+    condition = var.lambda_code_signing == null ? true : try(
+      abspath(var.lambda_code_signing.ingest_zip_path) != abspath(var.lambda_code_signing.query_zip_path) &&
+      alltrue([
+        for path in [var.lambda_code_signing.ingest_zip_path, var.lambda_code_signing.query_zip_path] :
+        endswith(lower(path), ".zip") && fileexists(path)
+      ]),
+      false,
+    )
+    error_message = "Provide separate existing .zip files for the signed ingest and query packages."
+  }
+}
+
 variable "bedrock_llm_model_id" {
   description = "Amazon Bedrock model ID when llm_provider = 'bedrock'"
   type        = string

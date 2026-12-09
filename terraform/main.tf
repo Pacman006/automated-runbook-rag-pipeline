@@ -84,12 +84,14 @@ resource "aws_s3_bucket_policy" "require_https" {
 # 2. Packaging & Least-Privilege IAM Roles for Ingest & Query Lambdas
 # ==============================================================================
 data "archive_file" "ingest_zip" {
+  count       = local.use_signed_lambda_packages ? 0 : 1
   type        = "zip"
   source_file = "${path.module}/../src/ingest/handler.py"
   output_path = "${path.module}/ingest_lambda.zip"
 }
 
 data "archive_file" "query_zip" {
+  count       = local.use_signed_lambda_packages ? 0 : 1
   type        = "zip"
   source_file = "${path.module}/../src/query/handler.py"
   output_path = "${path.module}/query_lambda.zip"
@@ -222,8 +224,9 @@ resource "aws_lambda_function" "ingest" {
   role                           = aws_iam_role.ingest_lambda.arn
   handler                        = "handler.lambda_handler"
   runtime                        = "python3.11"
-  filename                       = data.archive_file.ingest_zip.output_path
-  source_code_hash               = data.archive_file.ingest_zip.output_base64sha256
+  filename                       = local.use_signed_lambda_packages ? abspath(var.lambda_code_signing.ingest_zip_path) : data.archive_file.ingest_zip[0].output_path
+  source_code_hash               = local.use_signed_lambda_packages ? filebase64sha256(var.lambda_code_signing.ingest_zip_path) : data.archive_file.ingest_zip[0].output_base64sha256
+  code_signing_config_arn        = local.lambda_code_signing_arn
   timeout                        = 30
   memory_size                    = 256
   reserved_concurrent_executions = lookup(var.lambda_reserved_concurrency, "ingest", -1)
@@ -273,8 +276,9 @@ resource "aws_lambda_function" "query" {
   role                           = aws_iam_role.query_lambda.arn
   handler                        = "handler.lambda_handler"
   runtime                        = "python3.11"
-  filename                       = data.archive_file.query_zip.output_path
-  source_code_hash               = data.archive_file.query_zip.output_base64sha256
+  filename                       = local.use_signed_lambda_packages ? abspath(var.lambda_code_signing.query_zip_path) : data.archive_file.query_zip[0].output_path
+  source_code_hash               = local.use_signed_lambda_packages ? filebase64sha256(var.lambda_code_signing.query_zip_path) : data.archive_file.query_zip[0].output_base64sha256
+  code_signing_config_arn        = local.lambda_code_signing_arn
   timeout                        = 30
   memory_size                    = 256
   reserved_concurrent_executions = lookup(var.lambda_reserved_concurrency, "query", -1)

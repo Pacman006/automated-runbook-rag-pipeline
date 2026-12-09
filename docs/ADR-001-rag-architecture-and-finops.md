@@ -24,4 +24,4 @@ Checkov 3.4.10 reported 21 findings before this change and 15 afterward. Seven o
 | `CKV_AWS_144` | 1 | Cross-region replication requires a destination Region and bucket, plus agreement on data residency and retention. |
 | `CKV_AWS_145`, `CKV_AWS_158`, `CKV_AWS_173` | 6 | The default configuration uses service encryption. Deployments that require a customer-managed key can use the [KMS option](CUSTOMER-MANAGED-ENCRYPTION.md). |
 | `CKV_AWS_18` | 1 | Deployments with a separate log destination can enable [S3 server access logging](RUNBOOK-rag-pipeline-ops.md#s3-server-access-logging). |
-| `CKV_AWS_272` | 2 | Lambda code signing requires a signing profile and a release pipeline that delivers signed packages. |
+| `CKV_AWS_272` | 2 | Deployments with signed packages can opt in to [Lambda code signing](RUNBOOK-rag-pipeline-ops.md#lambda-code-signing). Local packaging remains the default. |

@@ -60,3 +60,19 @@ lambda_reserved_concurrency = {
 Check available capacity with `aws lambda get-account-settings --region <region> --query AccountLimit.UnreservedConcurrentExecutions`. An ingest cap can cause asynchronous retries during a burst. Watch the ingest function's `Throttles` metric and dead-letter queue. The query cap can lead to failed requests at the API when Lambda throttles.
 
 Review the evaluated Terraform plan to confirm each reservation. A plan value of `-1` means the function uses shared concurrency. The static Checkov report recognizes the configurable argument in either mode.
+
+## Lambda code signing
+
+Set `lambda_code_signing` in `terraform/terraform.tfvars` to deploy the two functions using signed artifacts. Prepare a separate ZIP for each function with its `handler.py` at the archive root. Use AWS Signer with the `AWSLambda-SHA384-ECDSA` platform, then download the two signed ZIPs into the Terraform working directory. Keep the signed files intact after downloading. [AWS Signer workflow for Lambda](https://docs.aws.amazon.com/lambda/latest/dg/governance-code-signing.html)
+
+Use a Lambda code signing configuration in the deployment Region that trusts the signing profile version and uses `Enforce`. The Terraform identity needs permission to read the configuration and associate it with the functions. Terraform checks the policy and hashes the signed ZIPs as supplied. Lambda validates the signatures when the code is deployed. [Lambda code signing policies](https://docs.aws.amazon.com/lambda/latest/dg/configuration-codesigning.html)
+
+```hcl
+lambda_code_signing = {
+  config_arn      = "arn:aws:lambda:ap-south-1:123456789012:code-signing-config:csc-0123456789abcdef0"
+  ingest_zip_path = "ingest-signed.zip"
+  query_zip_path  = "query-signed.zip"
+}
+```
+
+Keep signed ZIPs available for both Terraform planning and deployment. With `lambda_code_signing` unset, Terraform packages the repository's source files locally. Review the evaluated plan to confirm which mode is active. The static Checkov report can recognize the optional association in the Terraform source.
