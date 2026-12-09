@@ -11,6 +11,18 @@ Run `make test`, `make local-demo`, and `make drill` from the repository root. T
 3. Restore malformed or empty documents in Git and rerun the workflow. To trigger a rebuild after a corrupt index has been identified, upload a known-good runbook again. A plain S3 sync can skip unchanged files.
 4. Confirm `index/runbook_chunks.json` holds the expected document keys. Send an authenticated test request to `POST /ask` and check the file and section citations.
 
+## Regional recovery drill
+
+Record the approved fallback account and Region, the maximum acceptable search outage (RTO), and the maximum acceptable loss of committed runbook changes (RPO). Check that the recovery identity can access Lambda and API Gateway there. An enabled Region can still be subject to AWS Organizations restrictions. [AWS recovery objectives](https://docs.aws.amazon.com/wellarchitected/latest/framework/rel13-bp01.html)
+
+1. Record the latest intended runbook commit at the simulated outage and start the clock. From a fresh checkout, fetch the pinned release and the intended runbook revision from Git. Record the time when the checkout is ready.
+2. Use a unique project name, isolated Terraform state, and an explicit fallback Region. Check the caller account before planning and review a create-only plan. Apply it and record the time when deployment finishes.
+3. Sync the intended Markdown into the new bucket's `runbooks/` prefix. Compare the destination Markdown files against the expected Git revision to catch missing files, changed content, and unexpected files. Wait for the index to contain the expected document keys and record when it is ready.
+4. Point an isolated test client at Terraform's `ask_endpoint_url`. Use Signature Version 4 configured for the fallback Region and an identity with `execute-api:Invoke` on the new API's `POST /ask` route. Stop the clock when all four queries in `scripts/local_rag_test.py` return HTTP 200 and cite the expected runbook and a section.
+5. Record the total outage-to-query time, each milestone, the expected and recovered Git revisions, and any runbook changes missing after recovery. Restore the test client's settings. Review the destroy plan against the isolated state, then verify that the temporary resources are gone.
+
+Compare the measured outage and missing changes with both targets. Keep Git restore if it meets both. If waiting for source files or restoring them is the bottleneck, evaluate whether S3 replication would meet the target and set the destination and retention policy. If deploying the API or switching clients consumes most of the outage, use those timings to assess keeping a fallback API ready. [S3 replication](https://docs.aws.amazon.com/AmazonS3/latest/userguide/replication.html)
+
 ## Investigate failed requests or ingestion
 
 - For a query failure, check the `<project-name>-api-5xx` alarm. It evaluates the HTTP API's `5xx` metric every minute. Look up the API Gateway request ID in `/aws/apigateway/<project-name>` and use the Lambda logs and sampled traces to investigate integration failures. [HTTP API CloudWatch metrics](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-metrics.html)
