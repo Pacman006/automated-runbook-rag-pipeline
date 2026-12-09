@@ -20,6 +20,8 @@ Local Python checks use the standard library. The Terraform command downloads pr
 ## Connect a deployed stack to GitHub
 
 1. Set `github_repository` and `aws_region` in your deployment configuration. Set `create_github_oidc_provider = false` if the AWS account already has the GitHub OIDC provider. The sync role trusts the configured repository's `main` branch.
+
+   If the repository uses immutable OIDC subjects, set `github_oidc_subject_prefix` to the value returned by `gh api repos/OWNER/REPO/actions/oidc/customization/sub --jq .sub_claim_prefix`. Terraform appends the branch condition.
 2. From the repository root, after you separately deploy the Terraform stack, run:
 
    ```bash

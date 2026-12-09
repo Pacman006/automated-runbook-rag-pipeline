@@ -26,6 +26,20 @@ variable "create_github_oidc_provider" {
   default     = true
 }
 
+variable "github_oidc_subject_prefix" {
+  description = "GitHub's immutable OIDC sub_claim_prefix for the repository, when enabled"
+  type        = string
+  default     = null
+
+  validation {
+    condition = (
+      var.github_oidc_subject_prefix == null ||
+      can(regex("^repo:[A-Za-z0-9_.-]+@[0-9]+/[A-Za-z0-9_.-]+@[0-9]+$", var.github_oidc_subject_prefix))
+    )
+    error_message = "Use the immutable prefix from GitHub, in the form repo:owner@owner-id/repo@repo-id."
+  }
+}
+
 variable "llm_provider" {
   description = "Answer backend for /ask: 'extractive_fallback' or 'bedrock'"
   type        = string
