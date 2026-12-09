@@ -7,7 +7,7 @@ resource "random_id" "bucket_suffix" {
 # ==============================================================================
 resource "aws_s3_bucket" "runbooks" {
   bucket        = "${var.project_name}-${random_id.bucket_suffix.hex}"
-  force_destroy = true # Enables clean teardown in PoC; set false in production
+  force_destroy = !contains(["prod", "production"], lower(trimspace(coalesce(var.environment, "dev"))))
 }
 
 resource "aws_s3_bucket_public_access_block" "runbooks" {

@@ -91,6 +91,7 @@ run "default_plan_uses_service_controls_and_managed_networking" {
   assert {
     condition = (
       one(aws_lambda_function.query.environment).variables.LLM_PROVIDER == "extractive_fallback" &&
+      output.deployment_region == var.aws_region &&
       length(aws_iam_role.bedrock_kb_role) == 0
     )
     error_message = "Default plans must use extractive responses and omit Bedrock Knowledge Base IAM."
@@ -99,6 +100,7 @@ run "default_plan_uses_service_controls_and_managed_networking" {
   assert {
     condition = (
       one(one(aws_s3_bucket_server_side_encryption_configuration.runbooks.rule).apply_server_side_encryption_by_default).sse_algorithm == "AES256" &&
+      aws_s3_bucket.runbooks.force_destroy &&
       length(data.aws_kms_key.pipeline) == 0 &&
       length(aws_iam_role_policy.s3_kms) == 0 &&
       length(aws_iam_role_policy.lambda_logs_kms) == 0 &&
@@ -140,6 +142,23 @@ run "default_plan_uses_service_controls_and_managed_networking" {
       one(aws_lambda_function.ingest.dead_letter_config).target_arn == aws_sqs_queue.ingest_failures.arn
     )
     error_message = "Default plans must alarm on HTTP 5xx without an SNS destination and retain the ingest failure queue."
+  }
+}
+
+run "production_preserves_runbook_bucket_objects" {
+  command = plan
+
+  variables {
+    environment = "production"
+  }
+
+  assert {
+    condition = (
+      !aws_s3_bucket.runbooks.force_destroy &&
+      one(aws_s3_bucket_versioning.runbooks.versioning_configuration).status == "Enabled" &&
+      aws_apigatewayv2_route.ask.authorization_type == "AWS_IAM"
+    )
+    error_message = "Production must preserve bucket versions on teardown and require IAM-authenticated API calls."
   }
 }
 

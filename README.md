@@ -24,6 +24,8 @@ S3, CloudWatch Logs, and Lambda use their service encryption defaults. To use an
 
 To collect S3 bucket access logs in a separate bucket, see [S3 server access logging](docs/RUNBOOK-rag-pipeline-ops.md#s3-server-access-logging).
 
+For a persistent deployment, set `environment = "production"` and keep the Terraform state in a dedicated backend. [Production rollout](docs/RUNBOOK-rag-pipeline-ops.md#production-rollout)
+
 ## Connect a deployed stack to GitHub
 
 1. Set `github_repository` and `aws_region` in your deployment configuration. Set `create_github_oidc_provider = false` if the AWS account already has the GitHub OIDC provider. The sync role trusts the configured repository's `main` branch.
@@ -34,12 +36,12 @@ To collect S3 bucket access logs in a separate bucket, see [S3 server access log
    ```bash
    gh secret set AWS_ROLE_ARN --body "$(terraform -chdir=terraform output -raw github_actions_oidc_role_arn)"
    gh secret set RUNBOOKS_S3_BUCKET --body "$(terraform -chdir=terraform output -raw runbooks_s3_bucket)"
-   gh variable set AWS_REGION --body ap-south-1
+   gh variable set AWS_REGION --body "$(terraform -chdir=terraform output -raw deployment_region)"
    gh workflow run rag-gitops-pipeline.yml --ref main
    ```
 
-   Use the stack's region for `AWS_REGION`. When both repository secrets are unset, CI skips authentication and S3 sync. The sync step uses `--delete` to mirror the repository's Markdown under the bucket's `runbooks/` prefix.
+   When both repository secrets are unset, CI skips authentication and S3 sync. The sync step uses `--delete` to mirror the repository's Markdown under the bucket's `runbooks/` prefix.
 
 3. To query the deployment, use AWS Signature Version 4 with an IAM principal granted `execute-api:Invoke` on `POST /ask`. Send a JSON body such as `{"question": "How do I diagnose ALB 502 errors?", "top_k": 3}`.
 
-Run `make tf-destroy` when you are ready to tear down the stack. Review the interactive Terraform destroy plan before approving it. This stack is configured to remove its versioned S3 bucket and all objects during teardown.
+For a temporary stack, review and approve the interactive destroy plan from `make tf-destroy`. The default setting removes the temporary bucket and all object versions. Deployments with `environment` set to `prod` or `production` require a separate decision to retain or empty the runbooks bucket.

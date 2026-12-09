@@ -4,6 +4,14 @@
 
 Run `make test`, `make local-demo`, and `make drill` from the repository root. The drill times recovery from a corrupt index through successful retrieval across the four runbooks.
 
+## Production rollout
+
+1. Choose the deployment account and Region. Confirm the AWS caller identity and set a distinct project name and `environment = "production"`. Check for the account's GitHub OIDC provider before deciding whether Terraform should create it.
+2. Initialize a separate state backend before the first persistent apply. With S3, use a private, versioned bucket dedicated to state, an environment-specific key, encryption, and `use_lockfile = true` with a Terraform version that supports it. Grant access to the deployment operators. [Terraform S3 backend](https://developer.hashicorp.com/terraform/language/backend/s3)
+3. Review a saved Terraform plan. For the first rollout, check for a create-only plan, versioning enabled, `force_destroy = false` on the runbooks bucket, and `AWS_IAM` on `POST /ask`.
+4. Apply the approved plan and [connect the GitHub sync workflow](../README.md#connect-a-deployed-stack-to-github). Check that the workflow used OIDC, then verify the expected runbook keys, index, and four signed API queries.
+5. For an application rollback, plan and apply the last known-good Terraform revision against the same production state and revert the affected runbook commits on `main` so GitHub sync restores them. For retirement, decide how to retain the runbooks and their versions before applying a destroy plan. S3 rejects deletion of a nonempty production bucket.
+
 ## Stale or unavailable search
 
 1. Confirm the latest GitHub Actions run reached the S3 sync steps and the target bucket contains the expected Markdown under `runbooks/`.
