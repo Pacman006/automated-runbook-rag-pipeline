@@ -9,9 +9,12 @@ make test
 make local-demo
 make drill
 (cd terraform && terraform fmt -check -recursive && terraform init -backend=false -lockfile=readonly && terraform validate)
+make tf-test
 ```
 
 Local Python checks use the standard library. Terraform verifies provider packages against the committed lockfile and validates the configuration without initializing a remote backend. Checkov runs in CI in reporting mode, so its findings remain available for review.
+
+`make tf-test` uses Terraform 1.11 or later to evaluate the default and opt-in plans with mocked providers. The tests exercise the configuration without AWS credentials. CI runs them on each pull request alongside the static Checkov report.
 
 ## Cost and identity defaults
 

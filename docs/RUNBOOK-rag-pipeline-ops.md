@@ -13,7 +13,7 @@ Run `make test`, `make local-demo`, and `make drill` from the repository root. T
 
 ## Investigate failed requests or ingestion
 
-- For a query failure, look up the API Gateway request ID in `/aws/apigateway/<project-name>`. The access log includes the route, status, and latency. Use the query Lambda logs and sampled traces for integration failures.
+- For a query failure, check the `<project-name>-api-5xx` alarm. It evaluates the HTTP API's `5xx` metric every minute. Look up the API Gateway request ID in `/aws/apigateway/<project-name>` and use the Lambda logs and sampled traces to investigate integration failures. [HTTP API CloudWatch metrics](https://docs.aws.amazon.com/apigateway/latest/developerguide/http-api-metrics.html)
 - For exhausted ingest retries, inspect `<project-name>-ingest-failures` in Amazon SQS. Match the message's `RequestID` and error attributes to the ingest Lambda logs. After fixing the cause, re-upload the affected runbook to trigger ingestion from the current S3 object. Failed events expire after 14 days.
 
 ## S3 server access logging
